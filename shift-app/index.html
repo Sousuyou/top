@@ -767,6 +767,28 @@
         }
         return "requested";
       }
+      // ── 払い終わった月の鍵（2026-12-15 本人決定）──
+      // 給料の支払い日から10日を過ぎたら、その月の勤務はスタッフが直せない（入れる・変える・消すのすべて）。オーナーはいつでも直せる。
+      // 支払い日は「締めた月の翌月25日」（今のお店の決まり：月末締め・翌月25日払い）。
+      // 例：11月分は12/25払い → 1/4までは直せる、1/5からは直せない。
+      // ※GASでは止めていない（このアプリだけで止める）。
+      var PAY_DAY = 25, LOCK_AFTER_DAYS = 10;
+      var LOCK_MSG = "この日は、給料を払ってから10日を過ぎた月なので、直せません。\n直したいときは、オーナーに伝えてください。";
+      function periodEndOf(dateISO) {   // その日が入る締め期間の最後の日
+        var p = String(dateISO).split("-"), y = +p[0], m = +p[1] - 1, d = +p[2], cd = settings().closingDay;
+        if (cd === "end") return new Date(y, m + 1, 0);
+        var N = parseInt(cd, 10);
+        return d > N ? new Date(y, m + 1, N) : new Date(y, m, N);
+      }
+      function lockDateOf(dateISO) {    // この日（0時）から、スタッフは直せない＝支払い日の11日後
+        var end = periodEndOf(dateISO);
+        return new Date(end.getFullYear(), end.getMonth() + 1, PAY_DAY + LOCK_AFTER_DAYS + 1);
+      }
+      function staffLocked(dateISO) {
+        if (actingOwner()) return false;
+        var today = new Date(); today.setHours(0, 0, 0, 0);
+        return today >= lockDateOf(dateISO);
+      }
       // シフトの版番号(updatedAt)まわり。古い命令でサーバーの新しい状態を壊さないための土台。
       function verOf(date, sid) { var day = (_shifts || {})[date]; var r = day && day[sid]; return (r && r.updatedAt) || ""; }
       function applyVersion(item, res) {   // 保存成功時、サーバーが返した新しい版番号を手元に反映
@@ -1201,7 +1223,7 @@
 
         document.getElementById("editHint").innerHTML = viewMode === "month"
           ? "カレンダーの日をタップで1日ずつ入力。<b>「＋ まとめて申請」</b>で複数の日に同じ時間を一括申請できます。"
-          : (isOwner ? "オーナーは全員のシフトをタップして修正できます。" : "自分の行のマスをタップしてシフト希望を入力できます。働いたあとで時間を直すと（残業・遅刻など）、確定のまま給料に入ります。");
+          : (isOwner ? "オーナーは全員のシフトをタップして修正できます。" : "自分の行のマスをタップしてシフト希望を入力できます。働いたあとで時間を直すと（残業・遅刻など）、確定のまま給料に入ります。給料を払ってから10日を過ぎた月は直せません。");
       }
 
       // ── 週テーブル ──
@@ -1220,7 +1242,7 @@
           body += "<tr class='" + (isMe ? "me-row" : "") + "'>";
           body += "<td class='namecell'>" + p.name + (isMe ? " <small>（あなた）</small>" : "") + "</td>";
           ds.forEach(function (d) {
-            var k = iso(d), rec = shifts[k] && shifts[k][p.id], canEdit = isOwner || isMe;
+            var k = iso(d), rec = shifts[k] && shifts[k][p.id], canEdit = isOwner || (isMe && !staffLocked(k));   // 払い終わった月はスタッフはさわれない
             body += "<td>" + cellHtml(rec, canEdit, p.id, k, isMe) + "</td>";
           });
           body += "</tr>";
@@ -1326,7 +1348,7 @@
             }
             acts += "<button class='small del-btn dl-remove' data-sid='" + p.id + "'>削除</button>";
             acts += "<button class='small dl-edit' data-sid='" + p.id + "'>編集</button>";
-          } else if (currentUser.id === p.id) {
+          } else if (currentUser.id === p.id && !staffLocked(dayModalDate)) {
             acts += "<button class='small del-btn dl-remove' data-sid='" + p.id + "'>削除</button>";
             acts += "<button class='small dl-edit' data-sid='" + p.id + "'>編集</button>";
           }
@@ -1337,6 +1359,7 @@
         document.getElementById("dayModalList").innerHTML = html;
         var addWrap = document.getElementById("dayModalAdd"); addWrap.innerHTML = "";
         if (isOwner) addWrap.innerHTML = "<button class='small gold dl-add'>＋ この日にメンバーを追加</button>";
+        else if (staffLocked(dayModalDate)) addWrap.innerHTML = "<div class='dl-empty'>この月は給料を払ってから10日を過ぎたので、直せません。直したいときは、オーナーに伝えてください。</div>";
         else if (!day[currentUser.id]) addWrap.innerHTML = "<button class='small gold dl-add-self'>＋ 自分のシフトを入れる</button>";
         Array.prototype.forEach.call(document.getElementById("dayModalList").querySelectorAll(".dl-edit"), function (b) {
           b.onclick = function () { openModal(b.getAttribute("data-sid"), dayModalDate); };
@@ -1483,6 +1506,17 @@
         if (chg.length) msgs.push("<b>確定のあとで本人が時間を直した勤務が " + chg.length + "件あります（✎）。直した時間で給料に入っています。</b>（" + few(chg) + "）中身がよければ、カレンダーでその日を開いて「確認OK」を押すと ✎ が消えます。");
         return msgs;
       }
+      // 前の月に、まだ確認していない ✎ が残っていたら知らせる（給料の画面）。
+      // スタッフは支払い日の10日後まで前の月を直せるので、払ったあとで直された分（＝差額が要る）を見落とさないため。
+      function prevChangedWarning(offset, shifts) {
+        var per = closingPeriod(offset - 1), ds = datesBetween(per.start, per.end), n = 0;
+        workers().forEach(function (p) {
+          if (!(p.wage > 0)) return;
+          ds.forEach(function (d) { var rec = shifts[iso(d)] && shifts[iso(d)][p.id]; if (rec && !rec.off && rec.status === "changed") n++; });
+        });
+        if (!n) return [];
+        return ["<b>前の月（" + per.label + "）に、まだ確認していない ✎ の勤務が " + n + "件あります。</b>払ったあとで本人が直した分なら、差額を払う必要があります。「◀ 前」で前の月を開いて確かめてください。"];
+      }
       // 注意を箱に入れる（無ければ隠す）
       function showWarnings(el, msgs) {
         if (!el) return;
@@ -1515,7 +1549,7 @@
           "<td class='yen" + (unknown ? " tax-ng" : "") + "'>" + (unknown ? "要確認" : "¥" + tTax.toLocaleString()) + "</td>" +
           "<td class='yen net" + (unknown ? " tax-ng" : "") + "'>" + (unknown ? "要確認" : "¥" + tNet.toLocaleString()) + "</td></tr></tfoot>";
         t.innerHTML = rows;
-        showWarnings(document.getElementById("salaryWarn"), shiftWarnings(ds, shifts).concat(taxWarnings(per, ds, shifts)));
+        showWarnings(document.getElementById("salaryWarn"), shiftWarnings(ds, shifts).concat(prevChangedWarning(salaryOffset, shifts), taxWarnings(per, ds, shifts)));
       }
       function copyPayslip() {
         // 全員の支給額（個人情報）をまとめてコピーするので、誤送信を防ぐため確認を挟む
@@ -1972,6 +2006,7 @@
         document.getElementById("modalDelete").style.display = rec ? "inline-block" : "none";
       }
       function openModal(sid, dateISO) {
+        if (staffLocked(dateISO)) { alert(LOCK_MSG); return; }   // 払い終わった月はスタッフは開けない
         editing = { date: dateISO };
         var isOwner = actingOwner(), memberRow = document.getElementById("memberRow");
         if (isOwner) {
@@ -1993,6 +2028,7 @@
       function saveModal() {
         if (!editing) return;
         var date = editing.date, sid = currentModalSid();
+        if (staffLocked(date)) { alert(LOCK_MSG); closeModal(); return; }
         var cur = (loadShifts()[date] || {})[sid];   // 直す前の記録
         var rec = {
           start: getHM(document.getElementById("startH"), document.getElementById("startM")),
@@ -2043,6 +2079,7 @@
       }
       // 1件だけ削除する（モーダル・その日の一覧の両方から使う）
       function removeShift(date, sid) {
+        if (staffLocked(date)) { alert(LOCK_MSG); return; }   // 払い終わった月はスタッフは消せない
         var shifts = loadShifts();
         var base = verOf(date, sid);   // 削除前の版番号
         if (shifts[date]) { delete shifts[date][sid]; saveShifts(shifts); }
@@ -2070,9 +2107,17 @@
         document.getElementById("batchPanel").style.display = "none";
         document.getElementById("batchBtn").textContent = "＋ まとめて申請";
       }
+      // 払い終わった月の日は、スタッフのまとめて申請・まとめて編集から外す（外した数を知らせる）
+      function dropLocked(list, dateOf) {
+        var keep = list.filter(function (x) { return !staffLocked(dateOf(x)); });
+        if (keep.length < list.length) alert("給料を払ってから10日を過ぎた月の日（" + (list.length - keep.length) + "日）は直せないので、外しました。");
+        return keep;
+      }
       function batchApply() {
         var days = Object.keys(selectedDays);
         if (!days.length) { alert("カレンダーで日を選んでください。"); return; }
+        days = dropLocked(days, function (k) { return k; });
+        if (!days.length) return;
         var sid = actingOwner() ? document.getElementById("batchMember").value : currentUser.id;
         var rec = { start: getHM(document.getElementById("batchStartH"), document.getElementById("batchStartM")), end: getHM(document.getElementById("batchEndH"), document.getElementById("batchEndM")), brk: parseInt(document.getElementById("batchBreak").value, 10) || 0 };
         if (toMin(rec.end) <= toMin(rec.start)) { alert("終了は開始より後の時刻にしてください。"); return; }
@@ -2109,6 +2154,8 @@
         var end = getHM(document.getElementById("cellBatchEndH"), document.getElementById("cellBatchEndM"));
         var brk = parseInt(document.getElementById("cellBatchBreak").value, 10) || 0;
         if (toMin(end) <= toMin(start)) { alert("終了は開始より後の時刻にしてください。"); return; }
+        keys = dropLocked(keys, function (key) { return selectedCells[key].date; });
+        if (!keys.length) return;
         var shifts = loadShifts(), items = [];
         keys.forEach(function (key) {
           var c = selectedCells[key];
