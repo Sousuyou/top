@@ -211,7 +211,16 @@
       table.salary th:first-child, table.salary td:first-child { text-align: left; }
       table.salary thead th { color: var(--muted); font-size: 12px; font-weight: 600; }
       table.salary tfoot td { font-weight: 800; border-top: 2px solid var(--line); }
+      table.salary th, table.salary td { white-space: nowrap; }   /* 列が8つあるので、狭い画面では折り返さずに横スクロール */
+      table.salary td.net { font-weight: 800; }
+      table.salary td.tax-ng { color: var(--red); font-weight: 700; }
+      table.salary .tax-k { color: var(--muted); font-size: 11px; font-weight: 400; margin-left: 3px; }
       .yen { font-variant-numeric: tabular-nums; }
+      /* 所得税の注意（区分が未設定・105,000円以上・GASが古い など）。引き忘れを見逃さないよう赤枠で出す */
+      .tax-warn { margin: 12px 16px 0; padding: 10px 14px; border: 1px solid var(--red); background: var(--red-soft); color: var(--text); border-radius: 12px; font-size: 13px; line-height: 1.6; }
+      .tax-warn b { color: var(--red); }
+      .tax-warn ul { margin: 4px 0 0; padding-left: 18px; }
+      .modal .tax-warn { margin: 12px 0 0; }
 
       /* ── 希望・備考欄 ── */
       .note-me { padding: 14px 16px; border-bottom: 1px solid var(--line); }
@@ -264,6 +273,7 @@
       .mrow .m-name { flex: 1; min-width: 110px; }
       .mrow .m-wagewrap { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
       .mrow .m-wage { width: 84px; }
+      .mrow .m-taxwrap { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
 
       /* ── その日の登録者一覧 ── */
       .dl-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
@@ -311,7 +321,8 @@
       .pay-slip .ps-total span { font-size:14px; font-weight:700; }
       .pay-slip .ps-total b { font-size:26px; font-variant-numeric:tabular-nums; }
       .pay-slip .ps-foot { margin-top:14px; font-size:11px; color:#8a887f; line-height:1.5; }
-      .pay-slip.summary { max-width:520px; }
+      .pay-slip.summary { max-width:560px; min-width:500px; }   /* 列が6つあるので、狭い画面では折り返さずにプレビューを横スクロールさせる */
+      .pay-slip .ps-sumtable th, .pay-slip .ps-sumtable td { white-space:nowrap; }
       .pay-slip .ps-sumtable { width:100%; border-collapse:collapse; margin-top:4px; }
       .pay-slip .ps-sumtable th, .pay-slip .ps-sumtable td { border-bottom:1px solid #eceae2; padding:6px 8px; font-size:13px; text-align:right; }
       .pay-slip .ps-sumtable th:first-child, .pay-slip .ps-sumtable td:first-child { text-align:left; }
@@ -469,7 +480,7 @@
         <!-- 給与明細（オーナー専用） -->
         <div class="card salary-card" id="salaryCard" style="display:none">
           <div class="card-head">
-            <h3>支給額の目安（あなただけが見られます）</h3>
+            <h3>支給額と振込額（あなただけが見られます）</h3>
             <span class="lock-note">オーナー専用</span>
           </div>
           <div id="salaryLock" class="lock-box" style="display:none">
@@ -495,7 +506,8 @@
             <button class="small primary" id="slipBtn">明細を作る（画像・印刷）</button>
           </div>
           <div id="salaryTableWrap" class="table-scroll"><table class="salary" id="salaryTable"></table></div>
-          <div class="hint" id="salaryHint">計算 = 通常時間 × 時給 ＋ 深夜時間 × 時給 × 1.25（<b>22:00〜翌5:00は深夜割増+25%</b>）。実働は休憩を差し引いた時間で、休憩は勤務全体に按分します。<b>確定したシフトだけ</b>で集計します。<br><b>※この金額は控除前の“額面の目安”です。</b>社会保険・雇用保険・税・交通費や、<b>残業割増（1日8時間／週40時間超）・休日割増は含みません</b>。手取り額や正式な給与明細は、給与計算ソフトや社労士・税理士でご確認ください。</div>
+          <div id="salaryWarn" class="tax-warn" style="display:none"></div>
+          <div class="hint" id="salaryHint">額面 = 通常時間 × 時給 ＋ 深夜時間 × 時給 × 1.25（<b>22:00〜翌5:00は深夜割増+25%</b>）。実働は休憩を差し引いた時間で、休憩は勤務全体に按分します。<b>確定したシフトだけ</b>で集計します。<br><b>所得税（源泉徴収）</b>：メンバー管理で「乙欄（副業）」にした人は、その月の額面が105,000円未満なら <b>額面 × 3.063%（1円未満切り捨て）</b> を引きます（国税庁「源泉徴収税額表」令和8年分の月額表・乙欄）。105,000円以上の月は自動で計算せず「表で確認」と出します。2026年10月までの勤務分は、所得税を引く前に払った月なので「引く前」と出ます。<br><b>※振込額は、額面から所得税だけを引いた額です。</b>社会保険・雇用保険・住民税・交通費や、<b>残業割増（1日8時間／週40時間超）・休日割増は含みません</b>。正式な給与明細は、給与計算ソフトや社労士・税理士でご確認ください。</div>
           <div id="forgetPinWrap" style="padding:0 16px 14px"><button class="small ghost" id="forgetPin">この端末のパスワード保存を解除</button></div>
         </div>
 
@@ -511,7 +523,7 @@
           </div>
           <div id="manageList"></div>
           <div id="manageAddWrap" style="padding:12px 16px"><button class="small" id="addMember">＋ メンバーを追加</button></div>
-          <div class="hint" id="manageHint">名前・時給を変えたら各行の「保存」を押してください。時給を 0 にすると給料は出さず「記録のみ」になります。役割を「オーナー」にすると、その人も給料を見られます。<br><b>※時給は、各都道府県の最低賃金（毎年10月改定）を下回らないようご確認ください。</b>アプリは最低賃金の判定をしません。</div>
+          <div class="hint" id="manageHint">名前・時給・源泉を変えたら各行の「保存」を押してください。時給を 0 にすると給料は出さず「記録のみ」になります。役割を「オーナー」にすると、その人も給料を見られます。<br><b>源泉</b>＝所得税の引き方です。本業の会社に扶養控除等申告書を出している人（副業）は「乙欄（副業）」、所得税を引かない人は「引かない」を選びます。時給と同じく、オーナーにしか見えません。<br><b>※時給は、各都道府県の最低賃金（毎年10月改定）を下回らないようご確認ください。</b>アプリは最低賃金の判定をしません。</div>
         </div>
 
         <div class="foot">Bar Soutsu ツールズ ｜ 勤怠管理</div>
@@ -591,9 +603,10 @@
       <div class="modal slip-modal">
         <h3>支給額メモを作る</h3>
         <p class="msub" id="slipPeriod"></p>
-        <p class="msub" style="color:var(--red)">取り扱い注意：給与は個人情報です。本人以外に送らないでください。控除前の額面の目安で、正式な給与明細ではありません。</p>
+        <p class="msub" style="color:var(--red)">取り扱い注意：給与は個人情報です。本人以外に送らないでください。振込額は額面から所得税だけを引いた額で、正式な給与明細ではありません。</p>
         <label>だれの分</label>
         <select id="slipWho"></select>
+        <div id="slipWarn" class="tax-warn" style="display:none"></div>
         <div id="slipPreview" class="slip-preview"></div>
         <div id="slipImageWrap" style="display:none">
           <img id="slipImage" alt="支給額メモ" />
@@ -655,6 +668,9 @@
       var CONNECTED = !!GAS_URL;
       var _loaded = false;          // サーバーから初回データを取得済みか（読み込み中表示の判定に使う）
       var salaryUnlocked = false;   // 給料の暗証番号(PIN)を通したか
+      // GAS が「源泉の区分(taxes)」を返す新しい版か。古いGASのままだと false（区分を保存できない＝警告を出す）。デモは常に true。
+      // 源泉の区分も時給と同じく、PINを通したときだけメモリに持つ（端末にも、スタッフの端末にも残さない）。
+      var taxServerReady = !CONNECTED;
       var _pin = store.read("owner_pin", "") || "";  // 通ったPIN（メンバー編集の保存に使う／端末保存にも対応）
       function salaryVisible() { return !CONNECTED || salaryUnlocked; }
       // 「オーナーとして操作できる」＝オーナー かつ 認証済み（接続時はパスワード通過=salaryUnlocked、デモは常に可）。
@@ -805,8 +821,13 @@
           _shifts = d.shifts || {}; store.write("demo_shifts", _shifts);
           _notes = d.notes || {}; store.write("demo_notes", _notes);
           if (!staffPending) {   // メンバー保存が未送信の間は、サーバー値でメンバー一覧を上書きしない（編集の巻き戻り防止）
-            var wagePrev = {}; STAFF.forEach(function (p) { if (p.wage) wagePrev[p.id] = p.wage; });
-            STAFF = (d.staff || []).map(function (p) { p.name = cleanName(p.name); p.wage = (salaryUnlocked && wagePrev[p.id]) ? wagePrev[p.id] : 0; return p; });
+            var wagePrev = {}, taxPrev = {}; STAFF.forEach(function (p) { if (p.wage) wagePrev[p.id] = p.wage; if (p.tax) taxPrev[p.id] = p.tax; });
+            STAFF = (d.staff || []).map(function (p) {
+              p.name = cleanName(p.name);
+              p.wage = (salaryUnlocked && wagePrev[p.id]) ? wagePrev[p.id] : 0;
+              p.tax = (salaryUnlocked && taxPrev[p.id]) ? taxPrev[p.id] : "";   // 源泉の区分も時給と同じ扱い（load には入っていない）
+              return p;
+            });
           }
           _settings = { closingDay: (d.settings && d.settings.closingDay) || "end", deadlineDay: parseInt(d.settings && d.settings.deadlineDay, 10) || 25 };
           store.write("demo_settings", _settings);
@@ -819,7 +840,7 @@
           return true;
         }).then(function (v) { pulling = false; return v; }, function (e) { pulling = false; throw e; });
       }
-      function fetchWages() { return api("salary", { pin: _pin }).then(function (res) { if (res && res.ok) { var w = res.wages || {}; STAFF.forEach(function (p) { p.wage = w[p.id] || 0; }); } }); }
+      function fetchWages() { return api("salary", { pin: _pin }).then(function (res) { if (res && res.ok) applyWages(res.wages, res.taxes); }); }
       function refresh() {
         if (!CONNECTED) { toast("ローカル（デモ）で動作中です"); return; }
         if (pendingPush > 0) { toast("同期中です。少し待ってからもう一度お試しください。"); return; }
@@ -867,7 +888,7 @@
           pinBusy = false;
           if (gen !== pinGen) return;   // キャンセル済み・別送信で無効化 → 状態も保存も書き換えない
           if (res && res.ok) {
-            _pin = pin; salaryUnlocked = true; applyWages(res.wages);
+            _pin = pin; salaryUnlocked = true; applyWages(res.wages, res.taxes);
             if (document.getElementById("pinRemember").checked) store.write("owner_pin", pin); else store.write("owner_pin", "");
             document.getElementById("pinModalBg").classList.remove("show");
             var id = pendingOwnerId; pendingOwnerId = null;
@@ -888,7 +909,8 @@
         staffPending = true;
         if (staffSending) { staffDirty = true; return; }   // 送信中なら「あとでもう一度」印だけ付ける
         staffSending = true; staffDirty = false;
-        var snapshot = STAFF.map(function (p) { return { id: p.id, name: p.name, role: p.role, wage: p.wage, worker: p.worker, owner: p.owner }; });
+        // 源泉の区分は、GASが区分を返す版のときだけ送る（送らなければGAS側は今の区分をそのまま残す＝古い状態で上書きしない）
+        var snapshot = STAFF.map(function (p) { return { id: p.id, name: p.name, role: p.role, wage: p.wage, worker: p.worker, owner: p.owner, tax: taxServerReady ? (p.tax || "") : undefined }; });
         api("saveStaff", { pin: _pin, staff: snapshot }).then(function (res) {
           staffSending = false;
           if (res && res.ok) {
@@ -1025,7 +1047,11 @@
       }
       var pendingOwnerId = null;   // オーナーのパスワード通過後にログインする対象を一時保持
       var authBusy = false;        // ログイン認証の処理中（多重タップ・別名タップの割り込みを防ぐ）
-      function applyWages(w) { w = w || {}; STAFF.forEach(function (p) { p.wage = w[p.id] || 0; }); }
+      // 給料APIの答えを反映する。w＝時給、t＝源泉の区分（古いGASは t を返さない → taxServerReady=false）
+      function applyWages(w, t) {
+        w = w || {}; taxServerReady = !!t; t = t || {};
+        STAFF.forEach(function (p) { p.wage = w[p.id] || 0; p.tax = normTax(t[p.id]); });
+      }
       // 「パスワード違い」のときだけ true（ロック中/混雑/未設定では保存パスワードを消さない）
       function isWrongPin(res) { var e = (res && res.error) || ""; return e.indexOf("違い") >= 0; }
       // 名前タップ時の入口。オーナーは「パスワード（暗証番号）」を通してからログインする（接続時のみ。
@@ -1041,7 +1067,7 @@
             api("salary", { pin: saved }).then(function (res) {
               authBusy = false;
               if (currentUser) return;              // 途中で別のログインが確定していたら何もしない
-              if (res && res.ok) { _pin = saved; salaryUnlocked = true; applyWages(res.wages); doLogin(id); }
+              if (res && res.ok) { _pin = saved; salaryUnlocked = true; applyWages(res.wages, res.taxes); doLogin(id); }
               else if (isWrongPin(res)) { store.write("owner_pin", ""); openLoginPin(id); }   // パスワード違いのみ破棄して手入力
               else { openLoginPin(id); toast((res && res.error) || "確認できませんでした"); }    // ロック中/混雑等は保存を保持
             }).catch(function () { authBusy = false; if (currentUser) return; openLoginPin(id); });
@@ -1066,7 +1092,7 @@
       function logout() {
         currentUser = null;
         salaryUnlocked = false; _pin = "";              // PIN解錠を必ず解除（次のオーナーに引き継がない）
-        if (CONNECTED) STAFF.forEach(function (p) { p.wage = 0; }); // 給料は再度PINを通すまで0に
+        if (CONNECTED) { STAFF.forEach(function (p) { p.wage = 0; p.tax = ""; }); taxServerReady = false; } // 給料・源泉の区分は再度PINを通すまで消す
         // 認証・表示位置も初期化（前のユーザーの締め期間や表示週が次の人に残らないように）
         pendingOwnerId = null; authBusy = false; pinBusy = false;
         salaryOffset = 0; viewMode = "month"; weekOffset = 0; monthOffset = 0; editing = null;
@@ -1082,6 +1108,7 @@
         var siw = document.getElementById("slipImageWrap"); if (siw) siw.style.display = "none";
         var si = document.getElementById("slipImage"); if (si) si.removeAttribute("src");
         var spv = document.getElementById("slipPreview"); if (spv) spv.innerHTML = "";
+        ["slipWarn", "salaryWarn"].forEach(function (wid) { var we = document.getElementById(wid); if (we) { we.innerHTML = ""; we.style.display = "none"; } });   // 所得税の注意（名前入り）も消す
         clearPrintSlips();
         document.getElementById("appView").style.display = "none";
         document.getElementById("loginView").style.display = "block";
@@ -1124,6 +1151,7 @@
           document.getElementById("payControls").style.display = vis ? "flex" : "none";
           document.getElementById("salaryTableWrap").style.display = vis ? "block" : "none";
           document.getElementById("salaryHint").style.display = vis ? "block" : "none";
+          if (!vis) showWarnings(document.getElementById("salaryWarn"), []);   // 鍵がかかっている間は所得税の注意も出さない
           document.getElementById("manageLock").style.display = vis ? "none" : "block";
           document.getElementById("manageList").style.display = vis ? "block" : "none";
           document.getElementById("manageAddWrap").style.display = vis ? "block" : "none";
@@ -1327,40 +1355,129 @@
         var pay = p.wage > 0 ? Math.round(total * p.wage) + premium : 0;
         return { total: total, late: late, premium: premium, pay: pay };
       }
+
+      // ── 所得税（源泉徴収）と振込額。アルバイトの「乙欄」だけを扱う ──
+      // 国税庁「給与所得の源泉徴収税額表（令和8年分）」月額表の乙欄で確認（2026-12）：
+      //   その月の額面（社会保険料等を引いたあと。アルバイトは社会保険料なし）が 105,000円未満 → 額面 × 3.063%（1円未満切り捨て）
+      //   105,000円以上 → 表の行を見る決まり。アプリでは計算せず「税額表で確認」と警告するだけ。
+      // ※月給の従業員（甲欄）はこのアプリの対象外（今までどおり）。
+      // ※率と境目は令和8年分（2026年に払う給料）のもの。2027年以降に払う月は、表が変わっていないか確かめるよう警告を出す。
+      var TAX_OTSU = "乙欄", TAX_NONE = "引かない";
+      var OTSU_LIMIT = 105000;                    // これ未満なら率で計算できる
+      var OTSU_RATE_X100000 = 3063;               // 3.063%（小数の誤差が出ないよう整数で掛けて割る）
+      var TAX_TABLE_YEAR = 2026;                  // 確かめた税額表の年（令和8年分）
+      var WITHHOLD_FROM = new Date(2026, 10, 1);  // 所得税を引き始めた勤務月＝2026年11月分（12/25払い）。これより前に締めた月は引かずに払った
+      // 源泉の区分をそろえる（"乙欄"／"引かない"／""＝未設定）。Code.gs の normTax と同じ決まり。
+      function normTax(v) {
+        v = String(v == null ? "" : v).trim();
+        if (v === TAX_OTSU || v === "乙" || v === "otsu") return TAX_OTSU;
+        if (v === TAX_NONE || v === "なし" || v === "none") return TAX_NONE;
+        return "";
+      }
+      // 1人・1か月分の所得税と振込額。gross＝額面（payOf の pay）、per＝締め期間。
+      // kind：otsu=乙欄で計算した／none=引かない／before=引き始める前の月／zero=この月の額面が0円／nopay=時給0（記録のみ）
+      //       table=105,000円以上なので表で確認／unset=区分が未設定。table と unset は tax・net が null（＝金額を出さない）。
+      function withholdOf(p, gross, per) {
+        if (!(p.wage > 0)) return { kind: "nopay", tax: 0, net: 0 };
+        if (per && per.end < WITHHOLD_FROM) return { kind: "before", tax: 0, net: gross };
+        if (!(gross > 0)) return { kind: "zero", tax: 0, net: 0 };
+        var t = normTax(p.tax);
+        if (t === TAX_NONE) return { kind: "none", tax: 0, net: gross };
+        if (t !== TAX_OTSU) return { kind: "unset", tax: null, net: null };
+        if (gross >= OTSU_LIMIT) return { kind: "table", tax: null, net: null };
+        var tax = Math.floor(gross * OTSU_RATE_X100000 / 100000);
+        return { kind: "otsu", tax: tax, net: gross - tax };
+      }
+      // 所得税の欄の文字（給料の表・明細で共用）
+      function taxText(w) {
+        if (w.kind === "otsu") return "¥" + w.tax.toLocaleString();
+        if (w.kind === "none") return "なし";
+        if (w.kind === "before") return "引く前";
+        if (w.kind === "table") return "表で確認";
+        if (w.kind === "unset") return "区分が未設定";
+        return "－";
+      }
+      // 振込額の欄の文字。金額が決まらないとき（table・unset）は数字を出さず「要確認」にする（引き忘れの振込を防ぐ）
+      function netText(w) {
+        if (w.kind === "nopay") return "－";
+        if (w.net === null) return "要確認";
+        return "¥" + w.net.toLocaleString();
+      }
+      // 給料の画面・明細づくりの画面に出す注意。list を渡すとその人たちの分だけ（省略時は全員）。
+      function taxWarnings(per, ds, shifts, list) {
+        var msgs = [], usesOtsu = false, unsetNames = [];
+        (list || workers()).forEach(function (p) {
+          var w = payDetail(p, ds, shifts, per).w;
+          if (w.kind === "otsu") usesOtsu = true;
+          if (w.kind === "unset") unsetNames.push(escapeHtml(p.name) + " さん");
+          if (w.kind === "table") msgs.push("<b>" + escapeHtml(p.name) + " さん：額面が105,000円以上のため、所得税を自動で計算していません。</b>国税庁「給与所得の源泉徴収税額表」の月額表・乙欄で金額を確かめてから振り込んでください。");
+        });
+        if (unsetNames.length) {
+          if (!taxServerReady) msgs.unshift("<b>源泉の区分を読み込めませんでした。</b>GAS（Code.gs）を所得税に対応した新しい版に更新すると、区分を保存して所得税を計算できます。それまでは振込額を出しません。");
+          else msgs.unshift("<b>" + unsetNames.join("・") + "：源泉の区分が未設定です。</b>下の「メンバー管理」で「乙欄（副業）」か「引かない」を選んで保存すると、所得税と振込額が出ます。");
+        }
+        var payMonth = new Date(per.end.getFullYear(), per.end.getMonth() + 1, 1);   // 払う月＝締めの翌月とみなす
+        if (usesOtsu && payMonth.getFullYear() !== TAX_TABLE_YEAR) {
+          msgs.push("<b>この月の給料は" + payMonth.getFullYear() + "年に払う分です。</b>所得税は令和8年分の表（105,000円未満は3.063%）で計算しています。" + payMonth.getFullYear() + "年分の源泉徴収税額表で変わっていないか確かめてください。");
+        }
+        return msgs;
+      }
+      // 注意を箱に入れる（無ければ隠す）
+      function showWarnings(el, msgs) {
+        if (!el) return;
+        el.innerHTML = msgs.length ? (msgs.length === 1 ? msgs[0] : "<ul><li>" + msgs.join("</li><li>") + "</li></ul>") : "";
+        el.style.display = msgs.length ? "block" : "none";
+      }
       function renderSalary() {
         var shifts = loadShifts(), t = document.getElementById("salaryTable");
         var per = closingPeriod(salaryOffset), ds = datesBetween(per.start, per.end);
         document.getElementById("closingDay").value = settings().closingDay;
         document.getElementById("salPeriod").innerHTML = "<b>" + per.label + "</b> <small>（" + per.sub + "：" +
           (per.start.getMonth() + 1) + "/" + per.start.getDate() + "〜" + (per.end.getMonth() + 1) + "/" + per.end.getDate() + "）</small>";
-        var rows = "<thead><tr><th>メンバー</th><th>時給</th><th>実働</th><th>うち深夜</th><th>深夜手当</th><th>支給額</th></tr></thead><tbody>";
-        var tHrs = 0, tLate = 0, tPrem = 0, tPay = 0;
+        var rows = "<thead><tr><th>メンバー</th><th>時給</th><th>実働</th><th>うち深夜</th><th>深夜手当</th><th>額面</th><th>所得税</th><th>振込額</th></tr></thead><tbody>";
+        var tHrs = 0, tLate = 0, tPrem = 0, tPay = 0, tTax = 0, tNet = 0, unknown = false;
         workers().forEach(function (p) {
-          var r = payOf(p, ds, shifts);
+          var r = payDetail(p, ds, shifts, per), w = r.w;
           tHrs += r.total; tLate += r.late; tPrem += r.premium; tPay += r.pay;
+          if (w.tax === null) unknown = true; else { tTax += w.tax; tNet += w.net; }
+          var ng = (w.tax === null) ? " tax-ng" : "";
           rows += "<tr><td>" + p.name + "</td>" +
             "<td class='yen'>" + (p.wage > 0 ? "¥" + p.wage.toLocaleString() : "—") + "</td>" +
             "<td>" + fmtDur(r.total) + "</td>" +
             "<td>" + (r.late > 0 ? fmtDur(r.late) : "—") + "</td>" +
             "<td class='yen'>" + (r.premium > 0 ? "¥" + r.premium.toLocaleString() : "—") + "</td>" +
-            "<td class='yen'>" + (p.wage > 0 ? "¥" + r.pay.toLocaleString() : "記録のみ") + "</td></tr>";
+            "<td class='yen'>" + (p.wage > 0 ? "¥" + r.pay.toLocaleString() : "記録のみ") + "</td>" +
+            "<td class='yen" + ng + "'>" + taxText(w) + (w.kind === "otsu" ? "<span class='tax-k'>乙欄</span>" : "") + "</td>" +
+            "<td class='yen net" + ng + "'>" + netText(w) + "</td></tr>";
         });
-        rows += "</tbody><tfoot><tr><td>合計（人件費）</td><td></td><td>" + fmtDur(tHrs) + "</td><td>" + fmtDur(tLate) + "</td><td class='yen'>¥" + tPrem.toLocaleString() + "</td><td class='yen'>¥" + tPay.toLocaleString() + "</td></tr></tfoot>";
+        rows += "</tbody><tfoot><tr><td>合計</td><td></td><td>" + fmtDur(tHrs) + "</td><td>" + fmtDur(tLate) + "</td><td class='yen'>¥" + tPrem.toLocaleString() + "</td><td class='yen'>¥" + tPay.toLocaleString() + "</td>" +
+          "<td class='yen" + (unknown ? " tax-ng" : "") + "'>" + (unknown ? "要確認" : "¥" + tTax.toLocaleString()) + "</td>" +
+          "<td class='yen net" + (unknown ? " tax-ng" : "") + "'>" + (unknown ? "要確認" : "¥" + tNet.toLocaleString()) + "</td></tr></tfoot>";
         t.innerHTML = rows;
+        showWarnings(document.getElementById("salaryWarn"), taxWarnings(per, ds, shifts));
       }
       function copyPayslip() {
         // 全員の支給額（個人情報）をまとめてコピーするので、誤送信を防ぐため確認を挟む
         if (!confirm("全員の支給額（個人情報）をコピーします。\n貼り付け先を間違えて本人以外に送らないようご注意ください。よろしいですか？")) return;
         var shifts = loadShifts(), per = closingPeriod(salaryOffset), ds = datesBetween(per.start, per.end);
-        var lines = ["【支給額メモ（額面の目安）】" + per.label + "（" + per.sub + " " + (per.start.getMonth() + 1) + "/" + per.start.getDate() + "〜" + (per.end.getMonth() + 1) + "/" + per.end.getDate() + "）", ""];
-        var total = 0;
+        var lines = ["【支給額メモ】" + per.label + "（" + per.sub + " " + (per.start.getMonth() + 1) + "/" + per.start.getDate() + "〜" + (per.end.getMonth() + 1) + "/" + per.end.getDate() + "）", ""];
+        var tPay = 0, tTax = 0, tNet = 0, unknown = false;
         workers().forEach(function (p) {
-          var r = payOf(p, ds, shifts);
-          if (p.wage > 0) { total += r.pay; lines.push(p.name + "：実働" + fmtDur(r.total) + "（深夜" + fmtDur(r.late) + "） 時給¥" + p.wage.toLocaleString() + " → ¥" + r.pay.toLocaleString()); }
-          else { lines.push(p.name + "：実働" + fmtDur(r.total) + "（深夜" + fmtDur(r.late) + "） 記録のみ"); }
+          var r = payDetail(p, ds, shifts, per), w = r.w;
+          var head = p.name + "：実働" + fmtDur(r.total) + "（深夜" + fmtDur(r.late) + "）";
+          if (!(p.wage > 0)) { lines.push(head + " 記録のみ"); return; }
+          tPay += r.pay;
+          if (w.tax === null) unknown = true; else { tTax += w.tax; tNet += w.net; }
+          var taxPart = w.kind === "otsu" ? "所得税¥" + w.tax.toLocaleString() + "（乙欄）"
+                      : w.kind === "table" ? "所得税は税額表で確認"
+                      : w.kind === "unset" ? "源泉の区分が未設定"
+                      : w.kind === "before" ? "所得税は引く前" : "所得税なし";
+          lines.push(head + " 時給¥" + p.wage.toLocaleString() + " → 額面¥" + r.pay.toLocaleString() + "／" + taxPart + "／振込" + (w.net === null ? "は要確認" : "¥" + w.net.toLocaleString()));
         });
-        lines.push("", "合計：¥" + total.toLocaleString());
-        lines.push("※確定分で集計した控除前の額面の目安。保険料・税・残業/休日割増・交通費は含みません。正式な給与明細ではありません。");
+        lines.push("", "額面の合計：¥" + tPay.toLocaleString(),
+          "所得税の合計：" + (unknown ? "要確認" : "¥" + tTax.toLocaleString()),
+          "振込の合計：" + (unknown ? "要確認" : "¥" + tNet.toLocaleString()));
+        lines.push("※確定分で集計。振込＝額面から所得税（源泉徴収）を引いた額。社会保険・雇用保険・住民税・残業/休日割増・交通費は含みません。正式な給与明細ではありません。");
         var text = lines.join("\n");
         copyText(text, document.getElementById("salCopy"), "コピーしました");
       }
@@ -1404,19 +1521,23 @@
       // ═══════════════ 追加：給与明細（画像・印刷）═══════════════
       function fmtMD(d) { return (d.getMonth() + 1) + "/" + d.getDate(); }
       function currentSlipPeriod() { return closingPeriod(salaryOffset); }
-      // 1人分の明細に必要な数値（給与計算payOfに「出勤日数」を足したもの。給料表と同じ集計を使う）
-      function payDetail(p, ds, shifts) {
+      // 1人分の明細に必要な数値（給与計算payOfに「出勤日数」と「所得税・振込額(w)」を足したもの。給料表と同じ集計を使う）
+      function payDetail(p, ds, shifts, per) {
         var d = payOf(p, ds, shifts), days = 0;
         ds.forEach(function (dt) {
           var rec = shifts[iso(dt)] && shifts[iso(dt)][p.id];
           if (!rec || rec.status !== "confirmed") return;   // 出勤日数も確定分のみ数える
           if (splitHours(rec).total > 0) days++;
         });
-        return { days: days, total: d.total, late: d.late, premium: d.premium, pay: d.pay, wage: p.wage };
+        var w = withholdOf(p, d.pay, per);
+        return { days: days, total: d.total, late: d.late, premium: d.premium, pay: d.pay, wage: p.wage, w: w };
       }
+      // 所得税の行の見出し（乙欄で引いたときは区分も書く）
+      function taxLabel(w) { return w.kind === "otsu" ? "所得税（源泉・乙欄）" : "所得税（源泉）"; }
       // 明細1枚分のHTML（プレビュー・印刷で共用）
       function slipCardHtml(p, per, det) {
         function r(l, v) { return "<tr><td>" + l + "</td><td>" + v + "</td></tr>"; }
+        var w = det.w;
         return "<div class='pay-slip'>" +
           "<div class='ps-brand'>🍸 Bar Soutsu<span>支給額メモ</span></div>" +
           "<div class='ps-period'>" + per.label + "（" + per.sub + " " + fmtMD(per.start) + "〜" + fmtMD(per.end) + "）</div>" +
@@ -1427,25 +1548,29 @@
             r("実働時間", fmtDur(det.total)) +
             r("うち深夜", det.late > 0 ? fmtDur(det.late) : "－") +
             r("深夜手当", det.premium > 0 ? "¥" + det.premium.toLocaleString() : "－") +
+            r("額面（支給額）", "¥" + det.pay.toLocaleString()) +
+            r(taxLabel(w), taxText(w)) +
           "</table>" +
-          "<div class='ps-total'><span>支給額</span><b>¥" + det.pay.toLocaleString() + "</b></div>" +
-          "<div class='ps-foot'>深夜割増：22:00〜翌5:00は時給+25%。実働は休憩を差し引いた時間です（確定分で集計）。<br>これは控除前の“額面の目安”です。社会保険・雇用保険・税・交通費や、残業・休日の割増は含みません。正式な給与明細ではありません。</div>" +
+          "<div class='ps-total'><span>振込額</span><b>" + netText(w) + "</b></div>" +
+          "<div class='ps-foot'>深夜割増：22:00〜翌5:00は時給+25%。実働は休憩を差し引いた時間です（確定分で集計）。<br>振込額は、額面から所得税（源泉徴収）を引いた額です。社会保険・雇用保険・住民税・交通費や、残業・休日の割増は含みません。正式な給与明細ではありません。</div>" +
         "</div>";
       }
       // 全員一覧のHTML（プレビュー・印刷で共用）
       function slipSummaryHtml(per, ds, shifts) {
-        var rows = "", tPay = 0;
+        var rows = "", tPay = 0, tTax = 0, tNet = 0, unknown = false;
         workers().forEach(function (p) {
-          var det = payDetail(p, ds, shifts); tPay += det.pay;
+          var det = payDetail(p, ds, shifts, per), w = det.w; tPay += det.pay;
+          if (w.tax === null) unknown = true; else { tTax += w.tax; tNet += w.net; }
           rows += "<tr><td>" + escapeHtml(p.name) + "</td><td>" + fmtDur(det.total) + "</td><td>" +
-            (det.late > 0 ? fmtDur(det.late) : "－") + "</td><td>" + (p.wage > 0 ? "¥" + det.pay.toLocaleString() : "記録のみ") + "</td></tr>";
+            (det.late > 0 ? fmtDur(det.late) : "－") + "</td><td>" + (p.wage > 0 ? "¥" + det.pay.toLocaleString() : "記録のみ") + "</td><td>" +
+            taxText(w) + "</td><td><b>" + netText(w) + "</b></td></tr>";
         });
         return "<div class='pay-slip summary'>" +
           "<div class='ps-brand'>🍸 Bar Soutsu<span>支給額メモ（一覧）</span></div>" +
           "<div class='ps-period'>" + per.label + "（" + per.sub + " " + fmtMD(per.start) + "〜" + fmtMD(per.end) + "）</div>" +
-          "<table class='ps-sumtable'><thead><tr><th>メンバー</th><th>実働</th><th>深夜</th><th>支給額</th></tr></thead><tbody>" + rows +
-          "</tbody><tfoot><tr><td>合計</td><td></td><td></td><td>¥" + tPay.toLocaleString() + "</td></tr></tfoot></table>" +
-          "<div class='ps-foot'>確定分で集計した、控除前の“額面の目安”です。社会保険・雇用保険・税・交通費や、残業・休日の割増は含みません。正式な給与明細ではありません。</div>" +
+          "<table class='ps-sumtable'><thead><tr><th>メンバー</th><th>実働</th><th>深夜</th><th>額面</th><th>所得税</th><th>振込額</th></tr></thead><tbody>" + rows +
+          "</tbody><tfoot><tr><td>合計</td><td></td><td></td><td>¥" + tPay.toLocaleString() + "</td><td>" + (unknown ? "要確認" : "¥" + tTax.toLocaleString()) + "</td><td>" + (unknown ? "要確認" : "¥" + tNet.toLocaleString()) + "</td></tr></tfoot></table>" +
+          "<div class='ps-foot'>確定分で集計。振込額は、額面から所得税（源泉徴収・乙欄）を引いた額です。社会保険・雇用保険・住民税・交通費や、残業・休日の割増は含みません。正式な給与明細ではありません。</div>" +
         "</div>";
       }
       function openSlipModal() {
@@ -1461,21 +1586,26 @@
       function closeSlipModal() {
         document.getElementById("slipModalBg").classList.remove("show");
         document.getElementById("slipImageWrap").style.display = "none";
+        showWarnings(document.getElementById("slipWarn"), []);
         clearPrintSlips();   // 閉じた時点で印刷用HTML（給与額）の残骸を残さない
       }
       // 選択（all=合計表／each=全員の個別／id=個人）に応じた明細HTMLを返す。プレビュー・印刷で共用し「見たまま＝印刷」に揃える。
       function slipHtmlFor(who, per, ds, shifts) {
         if (who === "all") return slipSummaryHtml(per, ds, shifts);
         if (who === "each") {
-          var h = ""; workers().forEach(function (p) { if (p.wage > 0) h += slipCardHtml(p, per, payDetail(p, ds, shifts)); });
+          var h = ""; workers().forEach(function (p) { if (p.wage > 0) h += slipCardHtml(p, per, payDetail(p, ds, shifts, per)); });
           return h || slipSummaryHtml(per, ds, shifts);   // 給料対象がいなければ一覧
         }
         var p = workers().filter(function (x) { return x.id === who; })[0];
-        return p ? slipCardHtml(p, per, payDetail(p, ds, shifts)) : "";
+        return p ? slipCardHtml(p, per, payDetail(p, ds, shifts, per)) : "";
       }
       function renderSlipPreview() {
         var per = currentSlipPeriod(), ds = datesBetween(per.start, per.end), shifts = loadShifts();
-        document.getElementById("slipPreview").innerHTML = slipHtmlFor(document.getElementById("slipWho").value, per, ds, shifts);
+        var who = document.getElementById("slipWho").value;
+        document.getElementById("slipPreview").innerHTML = slipHtmlFor(who, per, ds, shifts);
+        // 渡す前に気づけるよう、その人（全員なら全員）の所得税の注意をプレビューの上に出す
+        var list = (who === "all" || who === "each") ? workers() : workers().filter(function (x) { return x.id === who; });
+        showWarnings(document.getElementById("slipWarn"), taxWarnings(per, ds, shifts, list));
         document.getElementById("slipImageWrap").style.display = "none";
       }
       // 印刷：プレビューと同じHTMLを印刷用領域に入れ、印刷スタイルを一時ON→window.print()（ダイアログで「PDFで保存」も可）
@@ -1494,7 +1624,7 @@
 
       // ── 明細を画像(PNG)にする（外部ライブラリなしでcanvasに手描き）──
       var SLIP_FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",sans-serif';
-      var SLIP_H = 26 + 30 + 22 + 40 + 14 + 5 * 30 + 16 + 44 + 40 + 26;   // 明細カード1枚の高さ（drawSlipと一致させる）
+      var SLIP_H = 26 + 30 + 22 + 40 + 14 + 7 * 30 + 16 + 44 + 40 + 26 + 15;   // 明細カード1枚の高さ（drawSlipと一致させる：行7つ＋注意書き3行）
       function roundRectPath(ctx, x, y, w, h, r) {
         ctx.beginPath(); ctx.moveTo(x + r, y);
         ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
@@ -1511,11 +1641,12 @@
       }
       // 1人分の明細をcanvasに描く。開始yを受け取り、描き終わり位置（y+高さ）を返す＝縦に積める。
       function drawSlip(ctx, x, y, w, p, per, det) {
-        var PAD = 26, cx = x + PAD, cw = w - PAD * 2, H = SLIP_H;
+        var PAD = 26, cx = x + PAD, cw = w - PAD * 2, H = SLIP_H, wh = det.w;
         var rows = [
           ["時給", "¥" + p.wage.toLocaleString()], ["出勤日数", det.days + "日"],
           ["実働時間", fmtDur(det.total)], ["うち深夜", det.late > 0 ? fmtDur(det.late) : "－"],
-          ["深夜手当", det.premium > 0 ? "¥" + det.premium.toLocaleString() : "－"]
+          ["深夜手当", det.premium > 0 ? "¥" + det.premium.toLocaleString() : "－"],
+          ["額面（支給額）", "¥" + det.pay.toLocaleString()], [taxLabel(wh), taxText(wh)]
         ];
         ctx.fillStyle = "#ffffff"; roundRectPath(ctx, x, y, w, H, 16); ctx.fill();
         ctx.strokeStyle = "#d9d8d1"; ctx.lineWidth = 1; roundRectPath(ctx, x + 0.5, y + 0.5, w - 1, H - 1, 16); ctx.stroke();
@@ -1534,16 +1665,18 @@
           ctx.fillStyle = "#1a1a1a"; ctx.font = "600 14px " + SLIP_FONT; ctx.textAlign = "right"; ctx.fillText(rw[1], cx + cw, ty);
         });
         ty += 16; ctx.strokeStyle = "#1a1a1a"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx, ty); ctx.lineTo(cx + cw, ty); ctx.stroke(); ctx.lineWidth = 1;
-        ty += 30; ctx.textAlign = "left"; ctx.fillStyle = "#1a1a1a"; ctx.font = "700 15px " + SLIP_FONT; ctx.fillText("支給額", cx, ty);
-        ctx.textAlign = "right"; ctx.font = "800 26px " + SLIP_FONT; ctx.fillText("¥" + det.pay.toLocaleString(), cx + cw, ty);
+        ty += 30; ctx.textAlign = "left"; ctx.fillStyle = "#1a1a1a"; ctx.font = "700 15px " + SLIP_FONT; ctx.fillText("振込額", cx, ty);
+        ctx.textAlign = "right"; ctx.font = "800 26px " + SLIP_FONT; ctx.fillText(netText(wh), cx + cw, ty);
         ty += 28; ctx.textAlign = "left"; ctx.fillStyle = "#8a887f"; ctx.font = "11px " + SLIP_FONT;
         ctx.fillText("深夜割増+25%。休憩を差し引いた実働で、確定分のみ集計。", cx, ty);
         ty += 15;
-        ctx.fillText("保険料・税・残業/休日割増・交通費は含まない額面の目安（正式な給与明細ではありません）。", cx, ty);
+        ctx.fillText("振込額＝額面から所得税（源泉徴収）を引いた額。社会保険・雇用保険・", cx, ty);
+        ty += 15;
+        ctx.fillText("住民税・残業/休日割増・交通費は含みません（正式な給与明細ではありません）。", cx, ty);
         return y + H;
       }
       // 一覧（合計表）の高さと描画（プレビューのsummaryHtmlと同じ内容をcanvasに描く）
-      function summaryHeight(n) { return 226 + 30 * n; }
+      function summaryHeight(n) { return 241 + 30 * n; }   // 注意書き3行ぶん
       function drawSummary(ctx, x, y, w, per, ds, shifts) {
         var PAD = 26, cx = x + PAD, cw = w - PAD * 2, list = workers(), H = summaryHeight(list.length);
         ctx.fillStyle = "#ffffff"; roundRectPath(ctx, x, y, w, H, 16); ctx.fill();
@@ -1555,28 +1688,38 @@
         ctx.fillStyle = "#9a7b32"; ctx.font = "700 14px " + SLIP_FONT; ctx.fillText("支給額メモ（一覧）", cx + bw + 4, ty);
         ty += 24; ctx.fillStyle = "#6f6d67"; ctx.font = "13px " + SLIP_FONT;
         ctx.fillText(per.label + "（" + per.sub + " " + fmtMD(per.start) + "〜" + fmtMD(per.end) + "）", cx, ty);
-        var xPay = cx + cw, xLate = cx + cw - 110, xWork = cx + cw - 210;
+        // 列（右そろえの位置）：実働・深夜・額面・所得税・振込額
+        var xNet = cx + cw, xTax = xNet - 94, xGross = xTax - 74, xLate = xGross - 80, xWork = xLate - 62;
         ty += 30; ctx.fillStyle = "#6f6d67"; ctx.font = "12px " + SLIP_FONT;
         ctx.textAlign = "left"; ctx.fillText("メンバー", cx, ty);
-        ctx.textAlign = "right"; ctx.fillText("実働", xWork, ty); ctx.fillText("深夜", xLate, ty); ctx.fillText("支給額", xPay, ty);
+        ctx.textAlign = "right"; ctx.fillText("実働", xWork, ty); ctx.fillText("深夜", xLate, ty);
+        ctx.fillText("額面", xGross, ty); ctx.fillText("所得税", xTax, ty); ctx.fillText("振込額", xNet, ty);
         ty += 6; ctx.strokeStyle = "#eceae2"; ctx.beginPath(); ctx.moveTo(cx, ty); ctx.lineTo(cx + cw, ty); ctx.stroke();
-        var tPay = 0;
+        var tPay = 0, tTax = 0, tNet = 0, unknown = false;
         list.forEach(function (p) {
-          var det = payDetail(p, ds, shifts); tPay += det.pay;
+          var det = payDetail(p, ds, shifts, per), wh = det.w; tPay += det.pay;
+          if (wh.tax === null) unknown = true; else { tTax += wh.tax; tNet += wh.net; }
           ty += 30;
           ctx.fillStyle = "#1a1a1a"; ctx.font = "14px " + SLIP_FONT; ctx.textAlign = "left"; ctx.fillText(clipText(ctx, p.name, xWork - cx - 56), cx, ty);
-          ctx.textAlign = "right"; ctx.font = "14px " + SLIP_FONT;
+          ctx.textAlign = "right"; ctx.font = "13px " + SLIP_FONT;
           ctx.fillStyle = "#1a1a1a"; ctx.fillText(fmtDur(det.total), xWork, ty);
           ctx.fillStyle = det.late > 0 ? "#1a1a1a" : "#8a887f"; ctx.fillText(det.late > 0 ? fmtDur(det.late) : "－", xLate, ty);
-          ctx.fillStyle = "#1a1a1a"; ctx.font = "600 14px " + SLIP_FONT; ctx.fillText(p.wage > 0 ? "¥" + det.pay.toLocaleString() : "記録のみ", xPay, ty);
+          ctx.fillStyle = "#1a1a1a"; ctx.fillText(p.wage > 0 ? "¥" + det.pay.toLocaleString() : "記録のみ", xGross, ty);
+          ctx.fillStyle = wh.tax === null ? "#a72821" : "#1a1a1a"; ctx.fillText(taxText(wh), xTax, ty);
+          ctx.font = "700 13px " + SLIP_FONT; ctx.fillStyle = wh.net === null ? "#a72821" : "#1a1a1a"; ctx.fillText(netText(wh), xNet, ty);
         });
         ty += 12; ctx.strokeStyle = "#1a1a1a"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx, ty); ctx.lineTo(cx + cw, ty); ctx.stroke(); ctx.lineWidth = 1;
         ty += 24; ctx.textAlign = "left"; ctx.fillStyle = "#1a1a1a"; ctx.font = "700 15px " + SLIP_FONT; ctx.fillText("合計", cx, ty);
-        ctx.textAlign = "right"; ctx.font = "800 18px " + SLIP_FONT; ctx.fillText("¥" + tPay.toLocaleString(), xPay, ty);
+        ctx.textAlign = "right"; ctx.font = "700 13px " + SLIP_FONT;
+        ctx.fillText("¥" + tPay.toLocaleString(), xGross, ty);
+        ctx.fillText(unknown ? "要確認" : "¥" + tTax.toLocaleString(), xTax, ty);
+        ctx.font = "800 15px " + SLIP_FONT; ctx.fillText(unknown ? "要確認" : "¥" + tNet.toLocaleString(), xNet, ty);
         ty += 28; ctx.textAlign = "left"; ctx.fillStyle = "#8a887f"; ctx.font = "11px " + SLIP_FONT;
-        ctx.fillText("確定分で集計した控除前の額面の目安。", cx, ty);
+        ctx.fillText("確定分で集計。振込額＝額面から所得税（源泉徴収・乙欄）を引いた額。", cx, ty);
         ty += 15;
-        ctx.fillText("保険料・税・残業/休日割増・交通費は含みません（正式な給与明細ではありません）。", cx, ty);
+        ctx.fillText("社会保険・雇用保険・住民税・残業/休日割増・交通費は含みません。", cx, ty);
+        ty += 15;
+        ctx.fillText("正式な給与明細ではありません。", cx, ty);
         return y + H;
       }
       // 明細を画像(PNG)にする。選択に応じて 合計表／全員の個別／個人 を描く（プレビューと同じ内容）。
@@ -1593,7 +1736,7 @@
                                       : workers().filter(function (p) { return p.id === who; });
           if (!list.length) { toast("給料が設定されたメンバーがいません（時給が0です）"); return; }
           totalH = PADTOP * 2 + list.length * SLIP_H + (list.length - 1) * GAP;
-          draw = function (ctx) { var y = PADTOP; list.forEach(function (p) { y = drawSlip(ctx, 16, y, W - 32, p, per, payDetail(p, ds, shifts)) + GAP; }); };
+          draw = function (ctx) { var y = PADTOP; list.forEach(function (p) { y = drawSlip(ctx, 16, y, W - 32, p, per, payDetail(p, ds, shifts, per)) + GAP; }); };
           nameForFile = (who === "each") ? "全員" : list[0].name;
         }
         var dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
@@ -1664,6 +1807,11 @@
             "<select class='m-role'><option value='スタッフ'" + (p.role === "スタッフ" ? " selected" : "") + ">スタッフ</option>" +
             "<option value='オーナー'" + (p.role === "オーナー" ? " selected" : "") + ">オーナー</option></select>" +
             "<span class='m-wagewrap'>時給<input type='number' class='m-wage' value='" + (p.wage || 0) + "' min='0' step='50' /></span>" +
+            // 源泉の区分（所得税の引き方）。古いGASのままだと保存できないので選べなくする
+            "<span class='m-taxwrap'>源泉<select class='m-tax'" + (taxServerReady ? "" : " disabled title='GAS（Code.gs）の更新後に選べます'") + ">" +
+              "<option value=''" + (!p.tax ? " selected" : "") + ">未設定</option>" +
+              "<option value='" + TAX_OTSU + "'" + (p.tax === TAX_OTSU ? " selected" : "") + ">乙欄（副業）</option>" +
+              "<option value='" + TAX_NONE + "'" + (p.tax === TAX_NONE ? " selected" : "") + ">引かない</option></select></span>" +
             "<button class='small m-save'>保存</button>" +
             "<button class='small ghost m-del'>削除</button></div>";
         });
@@ -1687,6 +1835,7 @@
         p.role = row.querySelector(".m-role").value;
         p.owner = newOwner;
         p.wage = Math.max(0, parseInt(row.querySelector(".m-wage").value, 10) || 0);
+        if (taxServerReady) p.tax = normTax(row.querySelector(".m-tax").value);   // 古いGASのときは触らない
         p.worker = true;
         saveStaff(); pushStaff(); render();
         flash(row.querySelector(".m-save"), "済");
@@ -1701,7 +1850,7 @@
         render();
       }
       function addMember() {
-        STAFF.push({ id: newMemberId(), name: "新しいメンバー", role: "スタッフ", wage: 0, worker: true });   // 初期は0(記録のみ)。最低賃金割れを避けるため時給は明示的に設定してもらう
+        STAFF.push({ id: newMemberId(), name: "新しいメンバー", role: "スタッフ", wage: 0, worker: true, tax: "" });   // 初期は0(記録のみ)。最低賃金割れを避けるため時給は明示的に設定してもらう。源泉も未設定から選んでもらう
         saveStaff(); pushStaff(); renderManage();
       }
 
