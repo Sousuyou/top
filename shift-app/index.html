@@ -151,20 +151,28 @@
       .cell.editable { cursor: pointer; }
       .cell.editable:hover { background: var(--field-active); outline: 2px dashed var(--line); }
       .cell.cellsel { outline: 2px solid var(--gold) !important; background: var(--gold-soft) !important; }
-      /* 週表も色分け：未承認=薄い ／ 確定=濃い緑 ／ 自分の確定=赤 */
-      .cell.requested { background: var(--panel-soft); }
-      .cell.requested .time { color: var(--muted); font-weight: 600; }
-      .cell.confirmed { background: var(--green-soft); }
-      .cell.confirmed .time { color: var(--green); }
+      /* 週表も色分け（2026-12-15 本人の希望で強弱をはっきり）：
+         確定（出勤日）=緑でぬりつぶし・白い字 ／ 自分の確定=赤でぬりつぶし ／ 希望=色なし・点線の枠・薄い字 */
+      .cell.requested { background: transparent; border: 1px dashed var(--line); opacity: .7; }
+      .cell.requested .time { color: var(--muted); font-weight: 500; }
+      .cell.confirmed { background: var(--green); }
+      .cell.confirmed .time { color: var(--paper); }
       .cell.requested.mine .time { color: var(--red); }
-      .cell.confirmed.mine { background: var(--red-soft); }
-      .cell.confirmed.mine .time { color: var(--red); }
+      .cell.confirmed.mine { background: var(--red); }
+      .cell.confirmed.mine .time { color: var(--paper); }
+      /* ぬりつぶしのマスの中の「確定」札は白い枠にする */
+      .cell.confirmed .status { background: transparent; color: var(--paper); border-color: var(--paper); }
+      /* 指でさわったとき・選んだときも字が消えないように */
+      .cell.editable.confirmed:hover { background: var(--green); outline: 2px solid var(--line-strong); }
+      .cell.editable.confirmed.mine:hover { background: var(--red); }
+      .cell.cellsel { opacity: 1; }
+      .cell.cellsel .time, .cell.cellsel .status { color: var(--text) !important; border-color: var(--text) !important; }
       .time { font-weight: 700; font-size: 13px; white-space: nowrap; }
       .off { color: var(--muted); font-size: 12px; }
       .empty { color: var(--line); font-size: 16px; }
       .status { font-size: 10px; border-radius: 999px; padding: 0 7px; line-height: 16px; display: inline-block; }
-      .status.requested { background: var(--gold-soft); color: var(--gold); border: 1px solid var(--gold); }
-      .status.confirmed { background: var(--green-soft); color: var(--green); border: 1px solid var(--green); }
+      .status.requested { background: transparent; color: var(--muted); border: 1px dashed var(--line-strong); }
+      .status.confirmed { background: var(--green); color: var(--paper); border: 1px solid var(--green); font-weight: 700; }
       /* 確定のあとで本人が今日までの勤務の時間を直したもの（確定のまま・給料に入る）。オーナーが気づけるよう ✎ を付ける */
       .status.changed { border-style: dashed; }
       .me-row .namecell { color: var(--green); }
@@ -185,11 +193,11 @@
       .cal-cnt.c1 { background: var(--gold-soft); color: var(--gold); border: 1px solid var(--gold); }
       .cal-cnt.c2 { background: var(--green-soft); color: var(--green); }
       .chip { font-size: 10px; line-height: 1.35; border-radius: 5px; padding: 1px 5px; background: var(--panel-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 3px solid var(--line); }
-      /* 未承認(希望)=薄い ／ 確定=濃い ／ 自分の確定=赤 */
-      .chip.requested { background: var(--panel-soft); color: var(--muted); border-left-color: var(--gold); border-left-style: dashed; }
-      .chip.confirmed { background: var(--green-soft); color: var(--green); border-left-color: var(--green); font-weight: 700; }
+      /* 確定（出勤日）=緑でぬりつぶし・白い字 ／ 自分の確定=赤でぬりつぶし ／ 希望=色なし・点線・薄い字 */
+      .chip.requested { background: transparent; color: var(--muted); border-left: 2px dashed var(--line-strong); font-weight: 400; opacity: .7; }
+      .chip.confirmed { background: var(--green); color: var(--paper); border-left-color: var(--green); font-weight: 700; }
       .chip.requested.mine { color: var(--red); border-left-color: var(--red); }
-      .chip.confirmed.mine { background: var(--red-soft); color: var(--red); border-left-color: var(--red); font-weight: 800; }
+      .chip.confirmed.mine { background: var(--red); color: var(--paper); border-left-color: var(--red); font-weight: 800; }
       .chip.changed::before { content: "✎"; margin-right: 1px; }
       .chip.off { background: var(--panel-soft); color: var(--muted); font-style: italic; border-left-color: var(--line); }
       .chip.off.mine { color: var(--red); }
