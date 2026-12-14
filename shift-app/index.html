@@ -165,6 +165,8 @@
       .status { font-size: 10px; border-radius: 999px; padding: 0 7px; line-height: 16px; display: inline-block; }
       .status.requested { background: var(--gold-soft); color: var(--gold); border: 1px solid var(--gold); }
       .status.confirmed { background: var(--green-soft); color: var(--green); border: 1px solid var(--green); }
+      /* 確定のあとで本人が今日までの勤務の時間を直したもの（確定のまま・給料に入る）。オーナーが気づけるよう ✎ を付ける */
+      .status.changed { border-style: dashed; }
       .me-row .namecell { color: var(--green); }
 
       /* ── 月カレンダー ── */
@@ -188,6 +190,7 @@
       .chip.confirmed { background: var(--green-soft); color: var(--green); border-left-color: var(--green); font-weight: 700; }
       .chip.requested.mine { color: var(--red); border-left-color: var(--red); }
       .chip.confirmed.mine { background: var(--red-soft); color: var(--red); border-left-color: var(--red); font-weight: 800; }
+      .chip.changed::before { content: "✎"; margin-right: 1px; }
       .chip.off { background: var(--panel-soft); color: var(--muted); font-style: italic; border-left-color: var(--line); }
       .chip.off.mine { color: var(--red); }
 
@@ -507,7 +510,7 @@
           </div>
           <div id="salaryTableWrap" class="table-scroll"><table class="salary" id="salaryTable"></table></div>
           <div id="salaryWarn" class="tax-warn" style="display:none"></div>
-          <div class="hint" id="salaryHint">額面 = 通常時間 × 時給 ＋ 深夜時間 × 時給 × 1.25（<b>22:00〜翌5:00は深夜割増+25%</b>）。実働は休憩を差し引いた時間で、休憩は勤務全体に按分します。<b>確定したシフトだけ</b>で集計します。<br><b>所得税（源泉徴収）</b>：メンバー管理で「乙欄（副業）」にした人は、その月の額面が105,000円未満なら <b>額面 × 3.063%（1円未満切り捨て）</b> を引きます（国税庁「源泉徴収税額表」令和8年分の月額表・乙欄）。105,000円以上の月は自動で計算せず「表で確認」と出します。2026年10月までの勤務分は、所得税を引く前に払った月なので「引く前」と出ます。<br><b>※振込額は、額面から所得税だけを引いた額です。</b>社会保険・雇用保険・住民税・交通費や、<b>残業割増（1日8時間／週40時間超）・休日割増は含みません</b>。正式な給与明細は、給与計算ソフトや社労士・税理士でご確認ください。</div>
+          <div class="hint" id="salaryHint">額面 = 通常時間 × 時給 ＋ 深夜時間 × 時給 × 1.25（<b>22:00〜翌5:00は深夜割増+25%</b>）。実働は休憩を差し引いた時間で、休憩は勤務全体に按分します。<b>確定したシフトだけ</b>で集計します（確定のあとで本人が今日までの勤務の時間を直したもの＝<b>✎</b>も、直した時間で入ります）。<br><b>所得税（源泉徴収）</b>：メンバー管理で「乙欄（副業）」にした人は、その月の額面が105,000円未満なら <b>額面 × 3.063%（1円未満切り捨て）</b> を引きます（国税庁「源泉徴収税額表」令和8年分の月額表・乙欄）。105,000円以上の月は自動で計算せず「表で確認」と出します。2026年10月までの勤務分は、所得税を引く前に払った月なので「引く前」と出ます。<br><b>※振込額は、額面から所得税だけを引いた額です。</b>社会保険・雇用保険・住民税・交通費や、<b>残業割増（1日8時間／週40時間超）・休日割増は含みません</b>。正式な給与明細は、給与計算ソフトや社労士・税理士でご確認ください。</div>
           <div id="forgetPinWrap" style="padding:0 16px 14px"><button class="small ghost" id="forgetPin">この端末のパスワード保存を解除</button></div>
         </div>
 
@@ -731,6 +734,30 @@
         item.attempts = 0; item.at = Date.now();   // 積んだ時刻（古すぎる命令の破棄に使う）
         retryQueue.push(item);
         persistRetry();
+      }
+      // ── シフトの状態（status）──
+      //   "requested"＝希望（給料に入らない）／"confirmed"＝確定（給料に入る）
+      //   "changed"＝確定のあとで、本人（スタッフ）が今日までの勤務の時間を直したもの（残業・遅刻など）。
+      //              確定のまま給料に入る。オーナーの画面には ✎ の印が出て、その日の一覧の「確認OK」で "confirmed" に戻る。
+      //   ※前は、スタッフが確定のシフトを直すと「希望」に戻り、給料から抜けてしまっていた（2026-12-15 直した）。
+      //   ※GASは status を文字のまま保存するだけなので、GAS・シートの直しは要らない。
+      function isConf(rec) { return !!rec && (rec.status === "confirmed" || rec.status === "changed"); }
+      function stClass(rec) { return rec.status === "changed" ? "confirmed changed" : (isConf(rec) ? "confirmed" : "requested"); }
+      function sameTime(cur, start, end, brk) {
+        return String(cur.start || "").slice(0, 5) === start && String(cur.end || "").slice(0, 5) === end && (Number(cur.break) || 0) === brk;
+      }
+      // 保存するときの状態。cur＝保存する前の記録、date＝その日（"YYYY-MM-DD"）。
+      //  - オーナー → いつも確定
+      //  - スタッフ：時間も休憩も前と同じ → 前の状態のまま（確定が外れない）
+      //              確定済みの「今日まで」の勤務を直した → "changed"（確定のまま）
+      //              それ以外（新しく入れた・明日から先の確定を変えた）→ 希望（オーナーの確定が必要。今までどおり）
+      function saveStatus(cur, date, start, end, brk) {
+        if (actingOwner()) return "confirmed";
+        if (cur && !cur.off && isConf(cur)) {
+          if (sameTime(cur, start, end, brk)) return cur.status;
+          if (date <= iso(new Date())) return "changed";
+        }
+        return "requested";
       }
       // シフトの版番号(updatedAt)まわり。古い命令でサーバーの新しい状態を壊さないための土台。
       function verOf(date, sid) { var day = (_shifts || {})[date]; var r = day && day[sid]; return (r && r.updatedAt) || ""; }
@@ -1166,7 +1193,7 @@
 
         document.getElementById("editHint").innerHTML = viewMode === "month"
           ? "カレンダーの日をタップで1日ずつ入力。<b>「＋ まとめて申請」</b>で複数の日に同じ時間を一括申請できます。"
-          : (isOwner ? "オーナーは全員のシフトをタップして修正できます。" : "自分の行のマスをタップしてシフト希望を入力できます。");
+          : (isOwner ? "オーナーは全員のシフトをタップして修正できます。" : "自分の行のマスをタップしてシフト希望を入力できます。働いたあとで時間を直すと（残業・遅刻など）、確定のまま給料に入ります。");
       }
 
       // ── 週テーブル ──
@@ -1211,11 +1238,12 @@
       function cellHtml(rec, canEdit, sid, dateISO, isMe) {
         if (rec && rec.off) rec = null;   // 「休み」は入力なし（＝空き）と同じ扱い。空欄＝休み
         var cls = "cell" + (canEdit ? " editable" : "");
-        if (rec) cls += " " + rec.status + (isMe ? " mine" : "");   // 未承認/確定/自分 の色分け
+        if (rec) cls += " " + stClass(rec) + (isMe ? " mine" : "");   // 未承認/確定/自分 の色分け
         var attr = " data-sid='" + sid + "' data-date='" + dateISO + "'", inner;
         if (!rec) inner = "<span class='empty'>＋</span>";
         else {
-          var st = rec.status === "confirmed" ? "<span class='status confirmed'>確定</span>" : "<span class='status requested'>希望</span>";
+          var st = rec.status === "changed" ? "<span class='status confirmed changed'>確定✎</span>"
+                 : isConf(rec) ? "<span class='status confirmed'>確定</span>" : "<span class='status requested'>希望</span>";
           inner = "<span class='time'>" + rec.start + "〜" + rec.end + "</span>" + st;
         }
         return "<div class='" + cls + "'" + attr + ">" + inner + "</div>";
@@ -1239,7 +1267,7 @@
           workers().forEach(function (p) {
             var rec = shifts[k] && shifts[k][p.id]; if (!rec || rec.off) return;   // 休み/未入力は表示しない
             var mine = currentUser.id === p.id ? " mine" : "";
-            cnt++; chips += "<div class='chip " + rec.status + mine + "'>" + p.name + " " + rec.start.slice(0, 5) + "〜" + rec.end.slice(0, 5) + "</div>";
+            cnt++; chips += "<div class='chip " + stClass(rec) + mine + "'>" + p.name + " " + rec.start.slice(0, 5) + "〜" + rec.end.slice(0, 5) + "</div>";
           });
           // 人数チェック：出勤者の人数を色分けで表示（1人=注意ゴールド／2人以上=緑）
           var cntBadge = cnt > 0 ? "<span class='cal-cnt c" + (cnt === 1 ? "1" : "2") + "'>" + cnt + "人</span>" : "";
@@ -1278,12 +1306,16 @@
           var rec = day[p.id]; if (!rec || rec.off) return;   // 休み/未入力は一覧に出さない（空欄＝休み）
           any = true;
           var canEdit = isOwner || currentUser.id === p.id;
-          var badge = "<span class='status " + rec.status + "'>" + (rec.status === "confirmed" ? "確定" : "希望") + "</span>";
+          var badge = "<span class='status " + stClass(rec) + "'>" + (rec.status === "changed" ? "確定✎（本人が時間を直した）" : isConf(rec) ? "確定" : "希望") + "</span>";
           var info = "<span class='dl-time'>" + rec.start + "〜" + rec.end + "</span> " + badge;
           var acts = "";
           if (isOwner) {
-            if (rec.status !== "confirmed") acts += "<button class='small ok-btn dl-confirm' data-sid='" + p.id + "'>確定</button>";
-            else acts += "<button class='small dl-unconfirm' data-sid='" + p.id + "'>希望に戻す</button>";
+            if (!isConf(rec)) acts += "<button class='small ok-btn dl-confirm' data-sid='" + p.id + "'>確定</button>";
+            else {
+              // 本人が直した勤務は、オーナーが見て「確認OK」を押すと ✎ が消える（確定のまま）
+              if (rec.status === "changed") acts += "<button class='small ok-btn dl-confirm' data-sid='" + p.id + "'>確認OK</button>";
+              acts += "<button class='small dl-unconfirm' data-sid='" + p.id + "'>希望に戻す</button>";
+            }
             acts += "<button class='small del-btn dl-remove' data-sid='" + p.id + "'>削除</button>";
             acts += "<button class='small dl-edit' data-sid='" + p.id + "'>編集</button>";
           } else if (currentUser.id === p.id) {
@@ -1347,7 +1379,7 @@
         var normal = 0, late = 0;
         ds.forEach(function (d) {
           var rec = shifts[iso(d)] && shifts[iso(d)][p.id];
-          if (!rec || rec.status !== "confirmed") return;   // 確定分のみ
+          if (!isConf(rec)) return;   // 確定分のみ（本人が直した "changed" も確定として入れる）
           var sp = splitHours(rec); normal += sp.normal; late += sp.late;
         });
         var total = normal + late;
@@ -1422,6 +1454,27 @@
         }
         return msgs;
       }
+      // 振り込む前に気づけるよう、給料に関わるシフトの注意を出す（給料の画面・明細の画面）。list を渡すとその人たちの分だけ。
+      //  - 今日までの日に「希望」のまま残っている勤務 → 給料に入っていない（確定のし忘れ・消し忘れ）
+      //  - 本人が確定のあとで時間を直した勤務（✎）→ 直した時間で給料に入っている。中身を確かめてもらう
+      function shiftWarnings(ds, shifts, list) {
+        var today = iso(new Date()), req = [], chg = [];
+        (list || workers()).forEach(function (p) {
+          if (!(p.wage > 0)) return;   // 時給0（記録のみ）の人は給料に関わらないので出さない
+          ds.forEach(function (d) {
+            var k = iso(d), rec = shifts[k] && shifts[k][p.id];
+            if (!rec || rec.off) return;
+            var label = escapeHtml(p.name) + " " + (d.getMonth() + 1) + "/" + d.getDate() + " " + escapeHtml(fmtClock(String(rec.start)) + "〜" + fmtClock(String(rec.end)));
+            if (rec.status === "changed") chg.push(label);
+            else if (!isConf(rec) && k <= today) req.push(label);
+          });
+        });
+        function few(a) { return a.slice(0, 5).join("、") + (a.length > 5 ? " ほか" + (a.length - 5) + "件" : ""); }
+        var msgs = [];
+        if (req.length) msgs.push("<b>「希望」のままの勤務が " + req.length + "件あります。この分は給料に入っていません。</b>（" + few(req) + "）働いた日なら、カレンダーでその日を開いて「確定」を押してください。働いていない日なら「削除」してください。");
+        if (chg.length) msgs.push("<b>確定のあとで本人が時間を直した勤務が " + chg.length + "件あります（✎）。直した時間で給料に入っています。</b>（" + few(chg) + "）中身がよければ、カレンダーでその日を開いて「確認OK」を押すと ✎ が消えます。");
+        return msgs;
+      }
       // 注意を箱に入れる（無ければ隠す）
       function showWarnings(el, msgs) {
         if (!el) return;
@@ -1454,7 +1507,7 @@
           "<td class='yen" + (unknown ? " tax-ng" : "") + "'>" + (unknown ? "要確認" : "¥" + tTax.toLocaleString()) + "</td>" +
           "<td class='yen net" + (unknown ? " tax-ng" : "") + "'>" + (unknown ? "要確認" : "¥" + tNet.toLocaleString()) + "</td></tr></tfoot>";
         t.innerHTML = rows;
-        showWarnings(document.getElementById("salaryWarn"), taxWarnings(per, ds, shifts));
+        showWarnings(document.getElementById("salaryWarn"), shiftWarnings(ds, shifts).concat(taxWarnings(per, ds, shifts)));
       }
       function copyPayslip() {
         // 全員の支給額（個人情報）をまとめてコピーするので、誤送信を防ぐため確認を挟む
@@ -1507,7 +1560,7 @@
           var dateLabel = (d.getMonth() + 1) + "/" + d.getDate() + "(" + dow + ")", people = [];
           workers().forEach(function (p) {
             var rec = day[p.id];
-            if (!rec || rec.off || rec.status !== "confirmed" || !rec.start || !rec.end) return;
+            if (!rec || rec.off || !isConf(rec) || !rec.start || !rec.end) return;
             people.push("・" + p.name + " " + fmtClock(rec.start) + "〜" + fmtClock(rec.end));
           });
           if (people.length) blocks.push("▼" + dateLabel + "\n" + people.join("\n"));
@@ -1526,7 +1579,7 @@
         var d = payOf(p, ds, shifts), days = 0;
         ds.forEach(function (dt) {
           var rec = shifts[iso(dt)] && shifts[iso(dt)][p.id];
-          if (!rec || rec.status !== "confirmed") return;   // 出勤日数も確定分のみ数える
+          if (!isConf(rec)) return;   // 出勤日数も確定分のみ数える
           if (splitHours(rec).total > 0) days++;
         });
         var w = withholdOf(p, d.pay, per);
@@ -1605,7 +1658,7 @@
         document.getElementById("slipPreview").innerHTML = slipHtmlFor(who, per, ds, shifts);
         // 渡す前に気づけるよう、その人（全員なら全員）の所得税の注意をプレビューの上に出す
         var list = (who === "all" || who === "each") ? workers() : workers().filter(function (x) { return x.id === who; });
-        showWarnings(document.getElementById("slipWarn"), taxWarnings(per, ds, shifts, list));
+        showWarnings(document.getElementById("slipWarn"), shiftWarnings(ds, shifts, list).concat(taxWarnings(per, ds, shifts, list)));
         document.getElementById("slipImageWrap").style.display = "none";
       }
       // 印刷：プレビューと同じHTMLを印刷用領域に入れ、印刷スタイルを一時ON→window.print()（ダイアログで「PDFで保存」も可）
@@ -1932,17 +1985,20 @@
       function saveModal() {
         if (!editing) return;
         var date = editing.date, sid = currentModalSid();
+        var cur = (loadShifts()[date] || {})[sid];   // 直す前の記録
         var rec = {
           start: getHM(document.getElementById("startH"), document.getElementById("startM")),
           end: getHM(document.getElementById("endH"), document.getElementById("endM")),
-          break: parseInt(document.getElementById("breakTime").value, 10) || 0,
-          status: actingOwner() ? "confirmed" : "requested"
+          break: parseInt(document.getElementById("breakTime").value, 10) || 0
         };
         if (toMin(rec.end) <= toMin(rec.start)) { alert("終了は開始より後の時刻にしてください。"); return; }
-        // スタッフが確定済みのシフトを変更すると「希望（未承認）」に戻る旨を警告
-        if (!actingOwner()) {
-          var cur = (loadShifts()[date] || {})[sid];
-          if (cur && cur.status === "confirmed" && !confirm("このシフトは確定済みです。変更すると『希望（未承認）』に戻り、オーナーの再確定が必要になります。よろしいですか？")) return;
+        rec.status = saveStatus(cur, date, rec.start, rec.end, rec.break);
+        // スタッフが確定済みのシフトの時間を変えるとき、どうなるかを先に知らせる
+        if (!actingOwner() && cur && !cur.off && isConf(cur) && !sameTime(cur, rec.start, rec.end, rec.break)) {
+          var msg = rec.status === "changed"
+            ? "確定済みの勤務の時間を直します。\n確定のまま保存され、給料にもこの時間で入ります。\n（オーナーの画面には ✎ の印が出ます）よろしいですか？"
+            : "このシフトは確定済みです。明日から先の予定を変えると『希望（未承認）』に戻り、オーナーの再確定が必要になります。よろしいですか？";
+          if (!confirm(msg)) return;
         }
         var shifts = loadShifts(); if (!shifts[date]) shifts[date] = {};
         var base = verOf(date, sid);   // 編集前の版番号（サーバーが新旧を判定する）
@@ -1970,7 +2026,7 @@
       // 確定を取り消して「希望（審査待ち）」に戻す（オーナー専用）。給料の集計対象からも外れる。
       function unconfirmShift(date, sid) {
         var shifts = loadShifts(), day = shifts[date];
-        if (!day || !day[sid] || day[sid].status !== "confirmed") return;
+        if (!day || !day[sid] || !isConf(day[sid])) return;
         var base = day[sid].updatedAt || "";
         day[sid].status = "requested";
         saveShifts(shifts);
@@ -2010,11 +2066,11 @@
         var days = Object.keys(selectedDays);
         if (!days.length) { alert("カレンダーで日を選んでください。"); return; }
         var sid = actingOwner() ? document.getElementById("batchMember").value : currentUser.id;
-        var rec = { start: getHM(document.getElementById("batchStartH"), document.getElementById("batchStartM")), end: getHM(document.getElementById("batchEndH"), document.getElementById("batchEndM")), brk: parseInt(document.getElementById("batchBreak").value, 10) || 0, status: actingOwner() ? "confirmed" : "requested" };
+        var rec = { start: getHM(document.getElementById("batchStartH"), document.getElementById("batchStartM")), end: getHM(document.getElementById("batchEndH"), document.getElementById("batchEndM")), brk: parseInt(document.getElementById("batchBreak").value, 10) || 0 };
         if (toMin(rec.end) <= toMin(rec.start)) { alert("終了は開始より後の時刻にしてください。"); return; }
         var shifts = loadShifts();
         var items = [];
-        days.forEach(function (k) { if (!shifts[k]) shifts[k] = {}; var base = verOf(k, sid); var r = { start: rec.start, end: rec.end, break: rec.brk, status: rec.status, updatedAt: base }; shifts[k][sid] = r; items.push({ date: k, staffId: sid, rec: r, base: base }); });
+        days.forEach(function (k) { if (!shifts[k]) shifts[k] = {}; var base = verOf(k, sid); var r = { start: rec.start, end: rec.end, break: rec.brk, status: saveStatus(shifts[k][sid], k, rec.start, rec.end, rec.brk), updatedAt: base }; shifts[k][sid] = r; items.push({ date: k, staffId: sid, rec: r, base: base }); });
         saveShifts(shifts);
         var name = STAFF.filter(function (p) { return p.id === sid; })[0].name;
         exitSelectMode(); render();
@@ -2049,8 +2105,8 @@
         keys.forEach(function (key) {
           var c = selectedCells[key];
           var base = verOf(c.date, c.sid);
-          var r = { start: start, end: end, break: brk, status: actingOwner() ? "confirmed" : "requested", updatedAt: base };
           if (!shifts[c.date]) shifts[c.date] = {};
+          var r = { start: start, end: end, break: brk, status: saveStatus(shifts[c.date][c.sid], c.date, start, end, brk), updatedAt: base };
           shifts[c.date][c.sid] = r;
           items.push({ action: "saveShift", payload: { date: c.date, staffId: c.sid, rec: r, base: base } });
         });
@@ -2068,7 +2124,7 @@
           var c = selectedCells[key], day = shifts[c.date];
           if (!day || !day[c.sid]) return;                 // 空マスは対象外
           if (day[c.sid].off) return;                      // 「休み」は確定対象外（件数に数えない）
-          if (day[c.sid].status === "confirmed") return;   // すでに確定はそのまま
+          if (isConf(day[c.sid])) return;   // すでに確定（本人が直した ✎ も）はそのまま
           var base = day[c.sid].updatedAt || "";
           day[c.sid].status = "confirmed";
           items.push({ action: "saveShift", payload: { date: c.date, staffId: c.sid, rec: day[c.sid], base: base } });
@@ -2105,7 +2161,7 @@
         ds.forEach(function (d) {
           var day = shifts[iso(d)]; if (!day) return;
           Object.keys(day).forEach(function (sid) {
-            var r = day[sid]; if (!r || r.off || r.status === "confirmed") return;
+            var r = day[sid]; if (!r || r.off || isConf(r)) return;
             reqCount++;
           });
         });
@@ -2114,7 +2170,7 @@
         ds.forEach(function (d) {
           var k = iso(d), day = shifts[k]; if (!day) return;
           Object.keys(day).forEach(function (sid) {
-            var r = day[sid]; if (!r || r.off || r.status === "confirmed") return;
+            var r = day[sid]; if (!r || r.off || isConf(r)) return;
             var base = r.updatedAt || "";
             r.status = "confirmed";
             items.push({ action: "saveShift", payload: { date: k, staffId: sid, rec: r, base: base } });
